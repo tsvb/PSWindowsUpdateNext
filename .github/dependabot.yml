@@ -24,8 +24,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # Named pins as well: the wildcard rule above did not stop the 10.x pull requests (#11 to #13).
-      # PowerShell 7.4 ships version 8 of these; a newer reference fails to load there.
+      # PowerShell 7.4 ships version 8 of these; a newer reference can fail to load there. The unit-test
+      # entry below needs the same pins.
       - dependency-name: "System.Management"
         versions: [">= 9"]
       - dependency-name: "System.Security.Cryptography.ProtectedData"
@@ -43,10 +43,18 @@ updates:
     directory: /tests/PSWindowsUpdateNext.UnitTests
     schedule:
       interval: weekly
-    # The tests load the module's DPAPI helpers, so keep ProtectedData on the version PowerShell 7.4 ships.
+    # Dependabot follows this project's reference to the module and updates the module's csproj too, using
+    # only the rules in this entry. Keep the host-provided pins here in step with the entry above.
     ignore:
+      - dependency-name: "System.Management"
+        versions: [">= 9"]
       - dependency-name: "System.Security.Cryptography.ProtectedData"
         versions: [">= 9"]
+      - dependency-name: "System.ServiceProcess.ServiceController"
+        versions: [">= 9"]
+      # The tests target .NET 8. PowerShell 7.4 is the last release built for it; 7.5 needs .NET 9.
+      - dependency-name: "System.Management.Automation"
+        versions: [">= 7.5"]
     groups:
       test-packages:
         update-types:

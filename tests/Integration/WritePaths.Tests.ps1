@@ -9,6 +9,9 @@
     (.github/workflows/integration.yml). Set PSWU_WRITE_PATHS_INSTALL=1 to also install the
     smallest available update, which takes longer and may leave the runner needing a restart.
 
+    A fully patched runner has no update to work with. The tests that need one are then skipped with a
+    warning, after a direct Windows Update API search confirms that nothing is pending.
+
     The calls mirror what Show-PSWUConsole sends to the module, so passing here means the
     console's buttons drive working code paths.
 #>
@@ -41,6 +44,13 @@ BeforeAll {
         }
     }
 
+    # Skips the calling test when the scan found nothing. Set-ItResult ends the test.
+    function Skip-WhenNothingPending {
+        if ($script:scan.Count -eq 0) {
+            Set-ItResult -Skipped -Because 'this machine has no pending updates'
+        }
+    }
+
     function Wait-Until {
         param([scriptblock]$Condition, [int]$TimeoutSeconds = 120, [int]$IntervalSeconds = 3)
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -65,30 +75,52 @@ Describe 'Write paths' -Tag 'WritePath' -Skip:(-not $enabled) {
             Sort-Object { [decimal]$_.MaxDownloadSize } | Select-Object -First 1
         $script:target = if ($script:smallest) { "$($script:smallest.Identity.UpdateID)" } else { $null }
         if ($script:target) { Write-Host "Target update: $($script:smallest.Title) ($script:target)" }
+        if ($script:scan.Count -eq 0) {
+            $prefix = if ($env:GITHUB_ACTIONS -eq 'true') { '::warning title=Write paths partly skipped::' } else { 'WARNING: ' }
+            Write-Host "${prefix}No updates are pending on this machine, so the hide, unhide, download, and install tests did not run."
+        }
     }
 
     Context 'Scan' {
+        It 'finds nothing only when the Windows Update API finds nothing' {
+            if ($script:scan.Count -eq 0) {
+                # Search without the module, so a broken scan fails here instead of skipping the other tests.
+                $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+                $searcher.ServerSelection = 3 # ssOthers: use ServiceID
+                $searcher.ServiceID = $script:MicrosoftUpdateServiceId
+                $result = $searcher.Search('IsInstalled = 0 and IsHidden = 0')
+                $result.ResultCode | Should -Be 2 -Because 'the direct search must succeed to confirm an empty scan'
+                $result.Updates.Count | Should -Be 0 -Because 'Get-WindowsUpdate found no updates'
+            }
+        }
+
         It 'returns one object per update' {
-            $script:scan.Count | Should -BeGreaterThan 0
+            Skip-WhenNothingPending
             foreach ($u in $script:scan) { $u.Identity.UpdateID | Should -Match '^[0-9a-f-]{36}$' }
         }
     }
 
     Context 'Hide and unhide' {
-        It 'has an update to work with' { $script:target | Should -Not -BeNullOrEmpty }
+        It 'has an update to work with' {
+            Skip-WhenNothingPending
+            $script:target | Should -Not -BeNullOrEmpty
+        }
 
         It 'hides the update' {
+            Skip-WhenNothingPending
             Get-UpdateList @{ MicrosoftUpdate = $true; UpdateID = $script:target; Hide = $true; AcceptAll = $true; Confirm = $false } | Out-Null
             $hidden = @(Get-UpdateList @{ MicrosoftUpdate = $true; IsHidden = $true })
             @($hidden | Where-Object { "$($_.Identity.UpdateID)" -eq $script:target }).Count | Should -Be 1
         }
 
         It 'does not list the hidden update in a normal scan' {
+            Skip-WhenNothingPending
             $visible = @(Get-UpdateList @{ MicrosoftUpdate = $true })
             @($visible | Where-Object { "$($_.Identity.UpdateID)" -eq $script:target }).Count | Should -Be 0
         }
 
         It 'unhides the update' {
+            Skip-WhenNothingPending
             Get-UpdateList @{ MicrosoftUpdate = $true; IsHidden = $true; UpdateID = $script:target; Hide = $false; AcceptAll = $true; Confirm = $false } | Out-Null
             $visible = @(Get-UpdateList @{ MicrosoftUpdate = $true })
             @($visible | Where-Object { "$($_.Identity.UpdateID)" -eq $script:target }).Count | Should -Be 1
@@ -97,6 +129,7 @@ Describe 'Write paths' -Tag 'WritePath' -Skip:(-not $enabled) {
 
     Context 'Download' {
         It 'downloads the update and reports it as downloaded' {
+            Skip-WhenNothingPending
             $script:target | Should -Not -BeNullOrEmpty
             $result = @(Get-UpdateList @{ MicrosoftUpdate = $true; UpdateID = $script:target; Download = $true; AcceptAll = $true; IgnoreReboot = $true; Confirm = $false })
             $result.Count | Should -BeGreaterThan 0
@@ -107,6 +140,7 @@ Describe 'Write paths' -Tag 'WritePath' -Skip:(-not $enabled) {
 
     Context 'Install' -Skip:(-not $installEnabled) {
         It 'installs the update' {
+            Skip-WhenNothingPending
             $script:target | Should -Not -BeNullOrEmpty
             $result = @(Get-UpdateList @{ MicrosoftUpdate = $true; UpdateID = $script:target; Install = $true; AcceptAll = $true; IgnoreReboot = $true; Confirm = $false })
             $result | ForEach-Object { Write-Host "  $($_.Status)  $($_.KB)  $($_.Title)  ->  $($_.Result)" }
