@@ -16,6 +16,7 @@
 - Console: secondary text is lighter (about 8.8:1 contrast instead of 5.9:1), labels and badges are 12 px instead of 11 px, and primary buttons use the deeper blue so their white text reaches about 5:1. Filter chips no longer stretch to the height of the search box, and the Catalog result badge is no longer dark text on dark gray.
 - `build.ps1 -Install` copied the module into a folder relative to the current directory when the Documents folder was redirected to a path that does not exist, because `GetFolderPath('MyDocuments')` returns an empty string in that case. It now stops with an error instead.
 - `PSWindowsUpdateNext.Format.ps1xml` still carried the original module's Authenticode signature block, which no longer matched the edited file, so an unsigned release reported it as `HashMismatch` instead of `NotSigned`. The block is removed.
+- The PowerShell 7 build compiles against `System.Management` 8.0.0 again, the version PowerShell 7.4 ships, instead of 11.0.0.
 
 ## 3.3.0 (2026-10-28)
 
